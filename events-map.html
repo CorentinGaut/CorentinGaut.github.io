@@ -49,10 +49,31 @@
         .card-ev .about { margin:8px 0 0; color:#555; font-style:italic; }
         #globe .pin:hover, #globe .pin.sel { z-index:2000000 !important; }
         .k-paper { --pc:var(--paper); } .k-outreach { --pc:var(--outreach); } .k-seminar { --pc:var(--seminar); }
-        #globe .tour-btn { position:absolute; left:12px; bottom:12px; z-index:3; border:0; border-radius:6px; padding:8px 14px;
+        #globe .bar { position:absolute; left:12px; right:12px; bottom:12px; z-index:3; display:flex; gap:8px; align-items:flex-end; pointer-events:none; }
+        #globe .bar > * { pointer-events:auto; }
+        #globe .tour-btn { flex:none; border:0; border-radius:6px; padding:8px 14px;
             background:rgba(255,255,255,.95); color:#222; font:inherit; font-size:13px; font-weight:600; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.35); }
         #globe .tour-btn:hover { background:#fff; }
         #globe .tour-btn:focus-visible, #globe .pin-dot:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+        /* frise : curseur d'année + compteur */
+        #globe .timeline { flex:0 1 380px; min-width:0; background:rgba(255,255,255,.95); color:#222; border-radius:6px; padding:5px 10px 6px;
+            font-size:12px; box-shadow:0 1px 4px rgba(0,0,0,.35); }
+        #globe .timeline .row { display:flex; align-items:center; gap:8px; }
+        #globe .timeline input { flex:1; min-width:60px; margin:0; accent-color:#1772d0; }
+        #globe .timeline output { min-width:34px; font-weight:600; font-variant-numeric:tabular-nums; }
+        #globe .timeline .count { color:#555; font-variant-numeric:tabular-nums; }
+        ul.evlist li.future { opacity:.35; }
+        /* contrôles des objets 3D, dans la fiche du lieu */
+        .card-ev .ctls { margin-top:8px; padding-top:8px; border-top:1px solid #ddd; }
+        .card-ev .ctl { display:flex; align-items:center; gap:6px; margin-bottom:6px; }
+        .card-ev .ctl > span { font-weight:600; }
+        .card-ev .ctl input[type=range] { flex:1; min-width:0; accent-color:#1772d0; }
+        .card-ev .ctl output { min-width:52px; font-variant-numeric:tabular-nums; }
+        .card-ev .ctl button { font:inherit; font-size:12px; border:1px solid #bbb; border-radius:5px; background:#f6f6f6; padding:3px 9px; cursor:pointer; }
+        .card-ev .ctl button:hover { background:#fff; }
+        .card-ev .hint { margin:4px 0 0; color:#666; font-size:12px; }
+        .card-ev .pick { margin:6px 0 0; padding:6px 8px; background:#fff7d6; border-radius:5px; }
+        .card-ev .pick:empty { display:none; }
         .card-ev { position:absolute; top:12px; right:12px; z-index:3; width:270px; max-height:calc(100% - 24px); overflow:auto; box-sizing:border-box;
             background:rgba(255,255,255,.96); color:#222; border-radius:6px; padding:10px 12px; font-size:13px; line-height:1.45; box-shadow:0 1px 6px rgba(0,0,0,.35); }
         .card-ev[hidden] { display:none; }
@@ -70,12 +91,14 @@
         ul.evlist .dotl { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:var(--pc); }
         @media (max-width:600px) {
             #globe { height:480px; }
+            #globe .bar { flex-wrap:wrap; }
             .globe-wrap:not(.expanded) .card-ev { position:static; width:auto; max-height:none; margin-top:10px; box-shadow:none; border:1px solid var(--line); }
         }
     </style>
     <script type="importmap">
     { "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/",
         "itowns": "https://cdn.jsdelivr.net/npm/itowns@2.46.0/dist/itowns.js"
     } }
     </script>
@@ -90,7 +113,7 @@
     <heading>Where I presented my work</heading>
     <p>
         Conferences where my papers were presented and outreach events where I showed the augmented scale models, on a 3D globe built with
-        <a href="https://www.itowns-project.org/" target="_blank">iTowns</a>. Click a pin to fly there, or play the tour to visit them in date order.
+        <a href="https://www.itowns-project.org/" target="_blank">iTowns</a>. Click a pin to fly there, or play the tour to follow the trips in date order.
     </p>
 
     <div class="globe-wrap">
@@ -98,8 +121,11 @@
         <div class="card-ev" id="card" hidden></div>
     </div>
     <p class="muted" style="margin-top:6px">
-        Drag to move, scroll to zoom, Ctrl + drag to rotate and tilt. Fly to Sydney, Tampere, Huangshan, Toronto or the Maison du projet in Villeurbanne to see 3D models of my research.
-        Imagery: Esri World Imagery · relief: IGN RGE ALTI (France) and SRTM · buildings: IGN BD TOPO.
+        Drag to move, scroll to zoom, Ctrl + drag to rotate and tilt. Fly to Sydney, Tampere, Huangshan, Toronto or the Maison du projet in Villeurbanne to play with 3D models of my research:
+        click them or use the controls in the place card. The slider replays the trips year by year along the arcs.
+        Zoom close to the ground anywhere in the world to load its 3D buildings.
+        Imagery: Esri World Imagery · relief: IGN RGE ALTI (France) and SRTM · buildings: IGN BD TOPO (France),
+        © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors via Overpass (elsewhere).
     </p>
     <div class="legend" id="legend"></div>
 
@@ -116,6 +142,7 @@
 import * as itowns from 'itowns';
 import * as THREE from 'three';
 import { buildPin, buildSTC, buildHelix, buildLego, buildSTAG, buildMultimedia, PIN_HEIGHT } from './assets/js/globe-models.js';
+import { createOsmBuildings } from './assets/js/osm-buildings.js';
 const { Vector3 } = THREE;
 
 const KINDS = {
@@ -126,17 +153,18 @@ const KINDS = {
 
 const PLACES = {
     sydney:   { name: 'Sydney, Australia',   lat: -33.8688, lon: 151.2093,
-                model: { build: 'multimedia', lat: -33.8698, lon: 151.2165, lift: 0, look: { up: 90, range: 1350, tilt: 26, heading: 20 },
+                model: { build: 'multimedia', lat: -33.8698, lon: 151.2165, lift: 0, clear: 440, look: { up: 90, range: 1350, tilt: 26, heading: 20 },
                          about: 'In 3D here: multimedia documents (videos, photos, texts) placed in a 3D city model, as in my 3DGeoInfo 2022 paper.' } },
-    // "model" : objet 3D de recherche posé près du lieu ; "look" : cadrage de la caméra sur l'objet
+    // "model" : objet 3D de recherche posé près du lieu ; "look" : cadrage de la caméra sur l'objet ;
+    // "clear" : rayon (m) laissé sans bâtiments OSM autour de l'objet
     tampere:  { name: 'Tampere, Finland',    lat: 61.4978,  lon: 23.7610,
-                model: { build: 'stc', lat: 61.5023, lon: 23.7610, lift: 0, look: { up: 200, range: 1700, tilt: 14, heading: 25 },
+                model: { build: 'stc', lat: 61.5023, lon: 23.7610, lift: 0, clear: 310, look: { up: 200, range: 1700, tilt: 14, heading: 25 },
                          about: 'In 3D here: one building changing over time inside a space-time cube, its successive states stacked along the time axis, as in my IV 2023 paper.' } },
     huangshan:{ name: 'Huangshan, China',    lat: 29.7147,  lon: 118.3375,
-                model: { build: 'helix', lat: 29.7160, lon: 118.3455, lift: 0, look: { up: 400, range: 2700, tilt: 10, heading: 0 },
+                model: { build: 'helix', lat: 29.7160, lon: 118.3455, lift: 0, clear: 300, look: { up: 400, range: 2700, tilt: 10, heading: 0 },
                          about: 'In 3D here: a parametric helix timeline carrying successive building states, from my Pacific Graphics 2024 design space.' } },
     toronto:  { name: 'Toronto, Canada',     lat: 43.6532,  lon: -79.3832,
-                model: { build: 'stag', lat: 43.6560, lon: -79.3745, lift: 0, look: { up: 300, range: 1650, tilt: 12, heading: 70 },
+                model: { build: 'stag', lat: 43.6560, lon: -79.3745, lift: 0, clear: 520, look: { up: 300, range: 1650, tilt: 12, heading: 70 },
                          about: 'In 3D here: the STAG headset (Meta Quest 3 with two RTK GNSS antennas), its GeoPose and the virtual 3D content it anchors outdoors, as in my ISPRS 2026 paper.' } },
     // En France, une épingle par site ; "range" = distance de la caméra à l'arrivée (m)
     lyon:     { name: 'Lyon, France',        lat: 45.7640,  lon: 4.8357, range: 12000 },
@@ -207,6 +235,22 @@ const pins = Object.entries(PLACES).map(([id, p]) => {
     return { id, ...p, evs, kind };
 }).filter((p) => p.evs.length);
 const pinOf = (id) => pins.find((p) => p.id === id);
+const yearOf = (e) => +e.date.slice(0, 4);
+pins.forEach((p) => { p.year = Math.min(...p.evs.map(yearOf)); p.on = true; });
+
+// ---- Trajets : d'un événement au suivant, quand le lieu change ------------
+const rad = Math.PI / 180;
+const km = (a, b) => {
+    const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lon - a.lon) * rad / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.sqrt(h));
+};
+const legs = [];
+EVENTS.forEach((e, i) => {
+    const prev = i && EVENTS[i - 1];
+    if (prev && prev.place !== e.place) legs.push({ from: pinOf(prev.place), to: pinOf(e.place), year: yearOf(e), km: km(PLACES[prev.place], PLACES[e.place]) });
+});
+const YEARS = [...new Set(EVENTS.map(yearOf))].sort();
+let yearMax = Infinity;          // filtre de la frise : événements jusqu'à cette année
 
 const box = document.getElementById('globe');
 const card = document.getElementById('card');
@@ -232,6 +276,7 @@ EVENTS.forEach((e) => {
     const li = document.createElement('li');
     li.className = 'k-' + e.kind;
     li.dataset.place = e.place;
+    li.dataset.year = yearOf(e);
     const d = document.createElement('span'); d.className = 'd'; d.textContent = e.when;
     const dot = document.createElement('span'); dot.className = 'dotl'; dot.title = KINDS[e.kind];
     const go = document.createElement('button');
@@ -242,7 +287,9 @@ EVENTS.forEach((e) => {
 });
 
 // ---- Carte de détail du lieu sélectionné ---------------------------------
-let selected = null, view = null, cancelTour = () => {}, flyTo = () => {};
+let selected = null, view = null, cancelTour = () => {}, flyTo = () => {}, refreshLegs = () => {};
+const models = [];               // objets 3D de recherche chargés (voir plus bas)
+const redraw = () => view && view.notifyChange(view.camera3D);
 function showCard(pin) {
     card.textContent = '';
     if (!pin) { card.hidden = true; return; }
@@ -259,6 +306,17 @@ function showCard(pin) {
     });
     card.append(x, h, ul);
     if (pin.model) { const a = document.createElement('p'); a.className = 'about'; a.textContent = pin.model.about; card.appendChild(a); }
+    // contrôles de l'objet 3D, et le texte du dernier élément cliqué dedans
+    const m = models.find((q) => q.pin === pin);
+    if (m && m.obj.ui) {
+        const c = document.createElement('div'); c.className = 'ctls';
+        card.appendChild(c);
+        const hint = m.obj.ui(c, redraw);
+        if (hint) { const h = document.createElement('p'); h.className = 'hint'; h.textContent = hint; c.appendChild(h); }
+        const info = document.createElement('p'); info.className = 'pick'; info.setAttribute('aria-live', 'polite');
+        info.textContent = m.msg || '';
+        c.appendChild(info);
+    }
     card.hidden = false;
 }
 function select(pin, fly) {
@@ -266,8 +324,9 @@ function select(pin, fly) {
     pins.forEach((p) => p.el && p.el.classList.toggle('sel', p === pin));
     list.querySelectorAll('li').forEach((li) => li.classList.toggle('sel', !!pin && li.dataset.place === pin.id));
     showCard(pin);
+    refreshLegs();
     if (pin && fly && view) flyTo(pin);
-    if (view) view.notifyChange(view.camera3D);
+    redraw();
 }
 
 // ---- Vue 3D --------------------------------------------------------------
@@ -329,7 +388,6 @@ try {
     view.scene.add(new THREE.AmbientLight(0xffffff, 1.3), sun, sun.target);
 
     // ---- Repère local est / nord / haut, posé sur le relief -----------------
-    const rad = Math.PI / 180;
     const cG = new itowns.Coordinates('EPSG:4326', 0, 0, 0);
     function ground(lon, lat) {
         cG.setFromValues(lon, lat, 0);
@@ -348,6 +406,10 @@ try {
         view.scene.add(a.root);
         anchors.push(a);
         return a;
+    }
+    function drop(a) {
+        anchors.splice(anchors.indexOf(a), 1);
+        view.scene.remove(a.root);
     }
     function place(a, z) {
         a.z = z;
@@ -384,7 +446,6 @@ try {
     });
 
     // ---- Objets de recherche : space-time cube, hélice, maquette Lego --------
-    const models = [];
     function addModel(pin, obj, lon, lat) {
         const a = anchor(lon, lat, pin.model.lift);
         a.root.add(obj.group);
@@ -397,6 +458,7 @@ try {
         }) };
         pin.model.anchor = a;
         models.push(m);
+        if (selected === pin) showCard(pin);       // la fiche était ouverte avant le chargement
         view.notifyChange(cam3D());
     }
     pins.forEach((pin) => {
@@ -417,6 +479,85 @@ try {
         }
     });
 
+    // ---- Arcs des trajets entre événements consécutifs, et la « comète » qui les parcourt ----
+    const SEG = 64;
+    const toWorld = (lon, lat, h) => { const c = new itowns.Coordinates('EPSG:4326', lon, lat, h).as(view.referenceCrs); return new Vector3(c.x, c.y, c.z); };
+    const unit = (p) => new Vector3(Math.cos(p.lat * rad) * Math.cos(p.lon * rad), Math.cos(p.lat * rad) * Math.sin(p.lon * rad), Math.sin(p.lat * rad));
+    const cPast = new THREE.Color(0x1772d0), cNow = new THREE.Color(0xff7043);
+    legs.forEach((L, i) => {
+        const a = unit(L.from), b = unit(L.to), ang = a.angleTo(b), sa = Math.sin(ang);
+        const H = Math.min(1500000, Math.max(250, 250 * L.km));      // hauteur de l'arc : un quart de la distance
+        const pts = [], col = [], c = new THREE.Color(), v = new Vector3();
+        for (let k = 0; k <= SEG; k++) {
+            const t = k / SEG;
+            v.copy(a).multiplyScalar(Math.sin((1 - t) * ang) / sa).addScaledVector(b, Math.sin(t * ang) / sa);
+            pts.push(toWorld(Math.atan2(v.y, v.x) / rad, Math.asin(v.z / v.length()) / rad, 300 + H * Math.sin(Math.PI * t)));
+            c.copy(cPast).lerp(cNow, (i + t) / legs.length); col.push(c.r, c.g, c.b);
+        }
+        const g = new THREE.BufferGeometry().setFromPoints(pts);
+        g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        L.line = new THREE.Line(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false }));
+        L.line.updateMatrixWorld();
+        L.pts = pts;
+        view.scene.add(L.line);
+    });
+    const comet = { mesh: new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffe082 })), active: false };
+    comet.mesh.visible = false;
+    view.scene.add(comet.mesh);
+    function startComet(L, dur) {
+        Object.assign(comet, { leg: L, t0: performance.now(), dur, active: true });
+        comet.mesh.visible = true;
+        kick();
+    }
+    function moveComet(now) {
+        const p = Math.min(1, (now - comet.t0) / comet.dur), f = p * SEG, i = Math.min(SEG - 1, Math.floor(f));
+        comet.mesh.position.lerpVectors(comet.leg.pts[i], comet.leg.pts[i + 1], f - i);
+        comet.mesh.updateMatrixWorld();
+        if (p >= 1) { comet.active = false; comet.mesh.visible = false; }
+    }
+    // trajets mis en avant : celui de la visite en cours, sinon ceux du lieu sélectionné
+    let activeLeg = null;
+    refreshLegs = () => {
+        legs.forEach((L) => {
+            L.line.visible = L.year <= yearMax;
+            const hi = activeLeg ? L === activeLeg : selected ? L.from === selected || L.to === selected : null;
+            L.line.material.opacity = hi == null ? 0.75 : hi ? 1 : 0.18;
+        });
+        redraw();
+    };
+
+    // ---- Bâtiments OSM hors de France ----------------------------------------
+    // contour grossier de la France métropolitaine (+ la Corse), couverte par la BD TOPO
+    const FR = [[2.54, 51.09], [3.1, 50.78], [4.2, 50.27], [4.85, 50.15], [5.8, 49.55], [6.4, 49.47], [7.6, 49.05], [8.2, 48.97], [7.6, 47.6],
+        [6.95, 47.5], [6.05, 46.4], [6.8, 46.0], [7.05, 45.9], [6.6, 45.1], [7.1, 44.85], [6.95, 44.3], [7.5, 43.78], [6.5, 43.0], [4.0, 43.4],
+        [3.05, 42.5], [1.7, 42.5], [-0.2, 42.8], [-1.8, 43.35], [-1.5, 44.0], [-1.25, 45.7], [-2.3, 47.1], [-4.8, 47.8], [-4.8, 48.5], [-3.0, 48.9],
+        [-1.6, 48.65], [-1.9, 49.7], [-1.25, 49.7], [0.2, 49.45], [1.6, 50.2], [1.55, 50.9]];
+    const inPoly = (x, y, P) => {
+        let inside = false;
+        for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+            const [xi, yi] = P[i], [xj, yj] = P[j];
+            if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+    };
+    const inFrance = (lon, lat) => inPoly(lon, lat, FR) || (lon > 8.5 && lon < 9.6 && lat > 41.3 && lat < 43.05);
+    const osm = createOsmBuildings({
+        view, ground, drop, exclude: inFrance,
+        anchor: (lon, lat) => { const a = anchor(lon, lat); a.osm = true; return a; },
+        clear: () => pins.filter((p) => p.model && p.model.clear).map((p) => ({ lon: p.model.lon, lat: p.model.lat, r: p.model.clear })),
+    });
+    // la caméra s'est arrêtée assez près du sol : on charge les tuiles autour du point visé
+    function checkOsm() {
+        const cam = cam3D();
+        const here = itowns.CameraUtils.getTransformCameraLookingAtTarget(view, cam);
+        if (!here || !here.coord) return;
+        const t = here.coord.as('EPSG:4326');
+        const alt = new itowns.Coordinates(view.referenceCrs, cam.position.x, cam.position.y, cam.position.z).as('EPSG:4326').z;
+        if (alt - (ground(t.x, t.y) || 0) < 4000 && here.range < 8000) osm.update(t.x, t.y);
+    }
+    const lastCam = new Vector3();
+    let osmTimer = 0;
+
     // ---- Avant chaque image : relief, taille des épingles, lumière ----------
     const ndc = new Vector3(), toCam = new Vector3(), fwd = new Vector3(), right = new Vector3(), camUp = new Vector3();
     const NEAR_MODEL = 40000;          // les objets s'animent quand la caméra est à moins de 40 km
@@ -433,9 +574,15 @@ try {
             const px = pin === selected ? 56 : 44;
             const sc = cam.position.distanceTo(pin.anchor.base) * k * px / PIN_HEIGHT;
             pin.mesh.scale.setScalar(sc);
+            pin.mesh.visible = pin.on;
             pin.top.copy(pin.anchor.base).addScaledVector(pin.anchor.up, PIN_HEIGHT * sc);
             pin.px = px;
         });
+        if (comet.active) comet.mesh.scale.setScalar(cam.position.distanceTo(comet.mesh.position) * k * 5);
+        if (cam.position.distanceToSquared(lastCam) > 1) {
+            lastCam.copy(cam.position);
+            clearTimeout(osmTimer); osmTimer = setTimeout(checkOsm, 600);
+        }
         cam.getWorldDirection(fwd);
         camUp.copy(cam.up).applyQuaternion(cam.quaternion);
         right.crossVectors(fwd, camUp).normalize();
@@ -448,13 +595,19 @@ try {
             m.a.root.visible = d < 150000;     // inutile de dessiner les objets vus depuis l'orbite
             m.near = d < NEAR_MODEL; any = any || m.near;
         });
-        if (any && !animating) { animating = true; requestAnimationFrame(animate); }
+        if (any) kick();
         // iTowns ne recalcule pas les matrices de la scène : on le fait pour nos objets
-        anchors.forEach((a) => { if (a.root.visible) a.root.updateMatrixWorld(true); });
+        anchors.forEach((a) => {
+            if (a.osm) a.root.visible = cam.position.distanceTo(a.base) < 30000;
+            if (a.root.visible) a.root.updateMatrixWorld(true);
+        });
     }
+    // boucle d'animation : tant qu'un objet est proche ou que la comète vole
+    function kick() { if (!animating) { animating = true; requestAnimationFrame(animate); } }
     function animate(now) {
-        if (!models.some((m) => m.near)) { animating = false; return; }
+        if (!models.some((m) => m.near) && !comet.active) { animating = false; return; }
         models.forEach((m) => { if (m.near && m.obj.update) m.obj.update(now / 1000); });
+        if (comet.active) moveComet(now);
         view.notifyChange(cam3D());
         requestAnimationFrame(animate);
     }
@@ -475,7 +628,7 @@ try {
             // Face cachée du globe : la caméra est sous l'horizon local du point
             toCam.subVectors(cam.position, pin.anchor.base);
             const pr = project(pin.top, W, H, cam);
-            const vis = toCam.dot(pin.anchor.up) > 0 && pr.ok;
+            const vis = pin.on && toCam.dot(pin.anchor.up) > 0 && pr.ok;
             pin.el.classList.toggle('hidden', !vis);
             pin.el.classList.toggle('far', far);
             pin.depth = toCam.length();
@@ -507,7 +660,7 @@ try {
                 if (m.obj.notePos) m.obj.notePos(n, wv); else wv.fromArray(n.pos);
                 wv.applyMatrix4(m.a.root.matrixWorld);
                 const pr = project(wv, W, H, cam);
-                const vis = m.near && front && pr.ok && cam.position.distanceTo(m.a.base) < 15000;
+                const vis = m.near && front && pr.ok && cam.position.distanceTo(m.a.base) < 15000 && (!m.obj.noteVisible || m.obj.noteVisible(n));
                 n.el.classList.toggle('hidden', !vis);
                 n.el.style.transform = 'translate(' + pr.x.toFixed(1) + 'px,' + pr.y.toFixed(1) + 'px)';
             });
@@ -558,7 +711,82 @@ try {
     const btn = document.createElement('button');
     btn.type = 'button'; btn.className = 'tour-btn';
     btn.textContent = '▶ Play the tour';
-    box.appendChild(btn);
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    box.appendChild(bar);
+    bar.appendChild(btn);
+
+    // ---- Frise : n'afficher que les événements jusqu'à une année --------------
+    const tl = document.createElement('div');
+    tl.className = 'timeline';
+    const row = document.createElement('div'); row.className = 'row';
+    const lab = document.createElement('label'); lab.textContent = 'Up to'; lab.htmlFor = 'year';
+    const yr = document.createElement('input');
+    Object.assign(yr, { type: 'range', id: 'year', min: 0, max: YEARS.length, step: 1, value: YEARS.length });
+    const out = document.createElement('output');
+    const count = document.createElement('div'); count.className = 'count'; count.setAttribute('aria-live', 'polite');
+    row.append(lab, yr, out);
+    tl.append(row, count);
+    bar.appendChild(tl);
+    function setYear(i) {
+        const all = i >= YEARS.length;
+        yearMax = all ? Infinity : YEARS[i];
+        yr.value = i; out.textContent = all ? 'All' : YEARS[i];
+        yr.setAttribute('aria-valuetext', out.textContent);
+        pins.forEach((p) => { p.on = p.year <= yearMax; });
+        list.querySelectorAll('li').forEach((li) => li.classList.toggle('future', +li.dataset.year > yearMax));
+        const n = EVENTS.filter((e) => yearOf(e) <= yearMax).length;
+        const d = legs.filter((L) => L.year <= yearMax).reduce((t, L) => t + L.km, 0);
+        count.textContent = n + ' events · ' + pins.filter((p) => p.on).length + ' places · ≈ '
+            + (Math.round(d / 100) * 100).toLocaleString('en') + ' km between consecutive events';
+        if (selected && !selected.on) select(null);
+        refreshLegs();
+    }
+    yr.addEventListener('input', () => { cancelTour(); setYear(+yr.value); });
+    setYear(YEARS.length);
+
+    // ---- Clic et survol sur les objets 3D de recherche ----------------------
+    const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+    function hitAt(ev) {
+        const r = box.getBoundingClientRect();
+        ptr.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
+        ray.setFromCamera(ptr, cam3D());
+        let best = null;
+        models.forEach((m) => {
+            if (!m.near || !m.a.root.visible || !m.obj.pickables) return;
+            const h = ray.intersectObjects(m.obj.pickables, true)[0];
+            if (h && (!best || h.distance < best.h.distance)) best = { m, h };
+        });
+        return best;
+    }
+    const onUi = (t) => t.closest && t.closest('.pin, .bar, button');
+    let down = null, hoverEv = null;
+    box.addEventListener('pointerdown', (e) => { down = onUi(e.target) ? null : { x: e.clientX, y: e.clientY }; });
+    box.addEventListener('pointerup', (e) => {
+        if (!down) return;
+        const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+        down = null;
+        if (moved > 5) return;                 // c'était un glisser pour déplacer le globe
+        const b = hitAt(e);
+        if (!b || !b.m.obj.onPick) return;
+        cancelTour();
+        const txt = b.m.obj.onPick(b.h);
+        if (txt) b.m.msg = txt;
+        if (selected !== b.m.pin) select(b.m.pin); else showCard(b.m.pin);
+        redraw();
+    });
+    box.addEventListener('pointermove', (e) => {
+        if (e.buttons || !models.some((m) => m.near)) return;
+        if (!hoverEv) requestAnimationFrame(() => {
+            const ev = hoverEv; hoverEv = null;
+            const b = onUi(ev.target) ? null : hitAt(ev);
+            box.style.cursor = b && b.m.obj.onPick ? 'pointer' : '';
+            let changed = false;
+            models.forEach((m) => { if (m.obj.onHover) changed = m.obj.onHover(b && b.m === m ? b.h : null) || changed; });
+            if (changed) redraw();
+        });
+        hoverEv = e;
+    });
 
     // ---- Agrandir la vue en plein écran (Échap ou le bouton pour revenir) ---
     const wrap = box.parentElement;
@@ -578,13 +806,15 @@ try {
     new ResizeObserver(() => { view.resize(box.clientWidth, box.clientHeight); view.notifyChange(cam3D()); }).observe(box);
     let touring = false, saved = null;
     // un clic de l'utilisateur pendant la visite l'interrompt sans ramener la caméra
-    cancelTour = () => { if (touring) { touring = false; flight++; btn.textContent = '▶ Play the tour'; } };
+    cancelTour = () => { if (touring) { touring = false; flight++; btn.textContent = '▶ Play the tour'; activeLeg = null; refreshLegs(); } };
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     function stopTour() {
         touring = false; flight++;
         btn.textContent = '▶ Play the tour';
         itowns.CameraUtils.stop(view, cam3D());
         if (saved) itowns.CameraUtils.animateCameraToLookAtTarget(view, cam3D(), Object.assign({ time: 1800 }, saved)).catch(() => {});
+        activeLeg = null; comet.active = false; comet.mesh.visible = false;
+        setYear(YEARS.length);
         select(null);
     }
     btn.addEventListener('click', async () => {
@@ -597,7 +827,12 @@ try {
         for (const id of order) {
             if (!touring) return;
             const pin = pinOf(id);
+            // la frise avance avec la visite, et la comète suit l'arc du trajet
+            const leg = legs.find((L) => L.to === pin);
+            activeLeg = leg || null;
+            setYear(YEARS.indexOf(pin.year));
             select(pin);
+            if (leg) startComet(leg, leg.km > 300 ? 4800 : 2600);
             await flyTo(pin);
             if (!touring) return;
             await wait(pin.model ? 6000 : 2500);

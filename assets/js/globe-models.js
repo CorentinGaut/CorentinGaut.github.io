@@ -91,6 +91,27 @@ function building(kind, m, mr) {
 
 const lineMat = (color, opacity = 1) => new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity });
 
+// ---- Petits contrôles HTML insérés dans la fiche du lieu par ui(el, redraw) ----------------
+function control(el, name) {
+    const row = document.createElement('div'); row.className = 'ctl';
+    if (name) { const l = document.createElement('span'); l.textContent = name; row.appendChild(l); }
+    el.appendChild(row);
+    return row;
+}
+function range(row, min, max, step, value) {
+    const r = document.createElement('input');
+    Object.assign(r, { type: 'range', min, max, step, value });
+    row.appendChild(r);
+    return r;
+}
+function button(row, text, fn) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = text;
+    b.addEventListener('click', fn);
+    row.appendChild(b);
+    return b;
+}
+
 // ---- Space-time cube (IV 2023) : un bâtiment qui évolue, le temps à la verticale ----------
 export function buildSTC() {
     const S = 400, g = new THREE.Group();
@@ -105,10 +126,13 @@ export function buildSTC() {
     const years = [1950, 1975, 2000, 2020];
     const kinds = ['house', 'house+', 'block', 'block+tower'];
     const levels = years.map((_, i) => S * (0.06 + i * 0.235));
-    kinds.forEach((k, i) => {
-        const b = building(k, mat(0xf2efe8), mat(0xb5523b));
+    const states = kinds.map((k, i) => {
+        const m = mat(0xf2efe8, { transparent: true }), mr = mat(0xb5523b, { transparent: true });
+        const b = building(k, m, mr);
         b.position.set(-40, -30, levels[i]);
+        b.userData.state = i;
         g.add(b);
+        return { b, mats: [m, mr] };
     });
     // lignes de vie : les coins de l'emprise principale relient les états successifs
     const pts = [];
@@ -117,12 +141,47 @@ export function buildSTC() {
     });
     g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lineMat(0xffd54f, 0.45)));
 
+    // plan du temps : coupe horizontale qui glisse jusqu'à l'année choisie
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(S, S), new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+    const planeEdge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(S, S)), lineMat(0xffd54f, 0.8));
+    plane.add(planeEdge); plane.visible = false; g.add(plane);
+
+    let cur = -1, input = null, label = null;
+    function setState(i) {
+        cur = i;
+        states.forEach((st, j) => st.mats.forEach((m) => {
+            m.opacity = i < 0 || j === i ? 1 : 0.22;
+            m.depthWrite = m.opacity === 1;
+            m.emissive.setHex(j === i ? 0x3a3a10 : 0);
+        }));
+        plane.visible = i >= 0;
+        if (i >= 0) plane.position.z = levels[i] + 0.5;
+        if (input) input.value = i < 0 ? 0 : i;
+        if (label) label.textContent = i < 0 ? 'all states' : String(years[i]);
+    }
+
     const notes = [
         { pos: [0, 0, S + 30], text: 'Space-time cube', cls: 'title' },
         ...years.map((y, i) => ({ pos: [-S / 2, -S / 2, levels[i]], text: String(y) })),
         { pos: [-S / 2, -S / 2, S], text: 'time ↑' },
     ];
-    return { group: g, notes, update: null, size: S };
+    function ui(el, redraw) {
+        const row = control(el, 'Year');
+        input = range(row, 0, years.length - 1, 1, cur < 0 ? 0 : cur);
+        label = document.createElement('output'); row.appendChild(label);
+        input.addEventListener('input', () => { setState(+input.value); redraw(); });
+        button(row, 'All', () => { setState(-1); redraw(); });
+        setState(cur);
+        return 'Drag the slider or click a building state in the cube.';
+    }
+    function onPick(hit) {
+        let o = hit.object;
+        while (o && o.userData.state === undefined) o = o.parent;
+        if (!o) return null;
+        setState(o.userData.state);
+        return 'State of ' + years[o.userData.state] + ': ' + ['a small house', 'the house extended', 'replaced by a block', 'the block raised with a tower'][o.userData.state] + '.';
+    }
+    return { group: g, notes, update: null, size: S, ui, pickables: states.map((st) => st.b), onPick };
 }
 
 // ---- Hélice (Pacific Graphics 2024) : une frise temporelle paramétrique -------------------
@@ -165,20 +224,45 @@ export function buildHelix() {
         { pos: P(0).toArray(), text: 'past' },
         { pos: P(1).toArray(), text: 'present' },
     ];
-    function update(t) {
-        spin.rotation.z = t * 0.12;
-        const u = ((t / 12) % 1);
+    // lecture automatique, ou position choisie à la main (u entre 0 = passé et 1 = présent)
+    let playing = true, u = 0, last = null, input = null, play = null;
+    function show(v) {
+        u = v;
         cursor.position.copy(P(u));
         let cur = 0; ts.forEach((x, i) => { if (x <= u) cur = i; });
         items.forEach((it, i) => it.userData.mats.forEach((m) => m.emissive.setHex(i === cur ? 0x555500 : 0)));
+        if (input && document.activeElement !== input) input.value = u;
     }
+    function update(t) {
+        const dt = last == null ? 0 : Math.min(t - last, 0.1);
+        last = t;
+        if (!playing) return;
+        spin.rotation.z += dt * 0.12;
+        show((u + dt / 12) % 1);
+    }
+    show(0);
     // les notes tournent avec l'hélice : la page relit leur position via notePos()
     const notePos = (n, v) => {
         v.fromArray(n.pos);
         if (n.cls !== 'title') v.applyAxisAngle(new THREE.Vector3(0, 0, 1), spin.rotation.z);
         return v;
     };
-    return { group: g, notes, update, notePos, size: Z0 + H };
+    function setPlaying(on) { playing = on; if (play) play.textContent = on ? '❚❚ Pause' : '▶ Play'; }
+    function ui(el, redraw) {
+        const row = control(el, 'Time');
+        input = range(row, 0, 1, 0.001, u);
+        input.addEventListener('input', () => { setPlaying(false); show(+input.value); redraw(); });
+        play = button(row, '', () => { setPlaying(!playing); redraw(); });
+        setPlaying(playing);
+        return 'Scrub along the helix to move the cursor from the past to the present, or click a building.';
+    }
+    function onPick(hit) {
+        const i = items.findIndex((it) => { let o = hit.object; while (o) { if (o === it) return true; o = o.parent; } return false; });
+        if (i < 0) return null;
+        setPlaying(false); show(ts[i]);
+        return 'State ' + (i + 1) + ' of ' + items.length + ' on the timeline.';
+    }
+    return { group: g, notes, update, notePos, size: Z0 + H, ui, pickables: items, onPick };
 }
 
 // ---- STAG (ISPRS 2026) : casque Meta Quest 3 + 2 antennes GNSS RTK, sa GeoPose et le contenu virtuel ----
@@ -211,9 +295,10 @@ export function buildSTAG() {
     const corners = [[-110, 0], [110, 0], [110, 200], [-110, 200]].map(([x, z]) => new THREE.Vector3(x, near, z));
     const fr = [];
     corners.forEach((c, i) => fr.push(eye, c, c, corners[(i + 1) % 4]));
-    g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(fr), lineMat(0x00e5ff, 0.55)));
+    const fov = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(fr), lineMat(0x00e5ff, 0.55));
+    g.add(fov);
 
-    // satellites GNSS reliés aux deux antennes
+    // satellites GNSS en orbite lente, reliés aux deux antennes
     const sat = () => {
         const s = new THREE.Group();
         s.add(box(14, 14, 14, alu, 0, 0, -7));
@@ -221,21 +306,52 @@ export function buildSTAG() {
         return s;
     };
     const ant = [-0.62, 0.62].map((x) => new THREE.Vector3(x * K, 0.12 * K, HZ + 0.47 * K));
-    const sl = [];
-    [[-260, -140, 470], [230, -220, 500], [280, 200, 460], [-200, 260, 520]].forEach(([x, y, z]) => {
-        const s = sat(); s.position.set(x, y, z); g.add(s);
-        ant.forEach((a) => sl.push(new THREE.Vector3(x, y, z), a));
+    const sats = [[-260, -140, 470], [230, -220, 500], [280, 200, 460], [-200, 260, 520]].map(([x, y, z], i) => {
+        const s = sat(); g.add(s);
+        return { s, r: Math.hypot(x, y), a0: Math.atan2(y, x), z, w: 0.05 + 0.02 * i };
     });
-    g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sl), lineMat(0xffffff, 0.3)));
+    const links = new THREE.BufferGeometry().setFromPoints(new Array(sats.length * 2 * 2).fill(0).map(() => new THREE.Vector3()));
+    g.add(new THREE.LineSegments(links, lineMat(0xffffff, 0.3)));
+    function orbit(t) {
+        const p = links.attributes.position;
+        sats.forEach((o, i) => {
+            const a = o.a0 + t * o.w;
+            o.s.position.set(o.r * Math.cos(a), o.r * Math.sin(a), o.z);
+            o.s.rotation.z = a;
+            ant.forEach((v, j) => {
+                p.setXYZ(i * 4 + j * 2, o.s.position.x, o.s.position.y, o.z);
+                p.setXYZ(i * 4 + j * 2 + 1, v.x, v.y, v.z);
+            });
+        });
+        p.needsUpdate = true;
+        links.computeBoundingSphere();
+    }
+    orbit(0);
 
     const notes = [
         { pos: [0, 0, 600], text: 'STAG: outdoor AR with GeoPose', cls: 'title' },
         { pos: [0, -40, HZ - 95], text: 'Meta Quest 3 + 2 RTK GNSS antennas' },
         { pos: [185, 0, HZ + 30], text: 'GeoPose' },
-        { pos: [0, VY, 200], text: 'virtual 3D content' },
+        { pos: [0, VY, 200], text: 'virtual 3D content', fov: true },
         { pos: [0, 0, 545], text: 'GNSS satellites' },
     ];
-    return { group: g, notes, update: null, size: 620 };
+    let showFov = true;
+    function ui(el, redraw) {
+        const row = control(el, '');
+        const b = button(row, '', () => { showFov = !showFov; vb.visible = fov.visible = showFov; set(); redraw(); });
+        const set = () => { b.textContent = showFov ? 'Hide the AR content' : 'Show the AR content'; b.setAttribute('aria-pressed', showFov); };
+        set();
+        return 'The satellites move: the two antennas keep a fix, and the GeoPose anchors the virtual content outdoors. Click the headset or a satellite.';
+    }
+    const isIn = (o, root) => { while (o) { if (o === root) return true; o = o.parent; } return false; };
+    function onPick(hit) {
+        if (isIn(hit.object, hs)) return 'Meta Quest 3 with two RTK GNSS antennas on a bar: their positions give the headset GeoPose (position + heading) at centimetre level.';
+        if (sats.some((o) => isIn(hit.object, o.s))) return 'A GNSS satellite: each antenna receives several satellites, corrected in real time (RTK).';
+        return null;
+    }
+    // la note du contenu virtuel disparaît avec lui
+    const noteVisible = (n) => !n.fov || showFov;
+    return { group: g, notes, update: orbit, size: 620, ui, pickables: [hs, ...sats.map((o) => o.s)], onPick, noteVisible };
 }
 
 // ---- Intégration de documents multimédias dans une maquette 3D de ville (3DGeoInfo 2022) ------
@@ -280,16 +396,35 @@ export function buildMultimedia() {
         g.add(box(w, d, h, rnd() < 0.7 ? bm : bm2, x, y, 8));
     }
     // documents posés dans la ville : une vignette au-dessus de leur lieu
-    const pin = mat(0xe53935), stems = [];
+    const pin = mat(0xe53935), stems = [], docs = [];
+    const CAPTIONS = {
+        video: 'A video placed where it was filmed: the viewpoint of the camera becomes a viewpoint in the 3D city.',
+        photo: 'A photo oriented in the city model: old pictures show how the street looked before.',
+        text: 'A text document (archive, report) linked to the buildings it describes.',
+    };
     [['video', -200, 120, 150], ['photo', 90, -150, 170], ['text', 230, 140, 140], ['video', -60, -40, 190]].forEach(([k, x, y, z]) => {
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: docTexture(k) }));
-        sp.scale.set(96, 75, 1); sp.position.set(x, y, z); g.add(sp);
+        sp.scale.set(96, 75, 1); sp.position.set(x, y, z); sp.userData.kind = k; g.add(sp);
+        docs.push(sp);
         const m = new THREE.Mesh(new THREE.SphereGeometry(7, 14, 10), pin); m.position.set(x, y, 14); g.add(m);
         stems.push(new THREE.Vector3(x, y, 14), new THREE.Vector3(x, y, z - 38));
     });
     g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(stems), lineMat(0xffffff, 0.9)));
     const notes = [{ pos: [0, 0, 280], text: 'Multimedia documents in a 3D city model', cls: 'title' }];
-    return { group: g, notes, update: null, size: 260 };
+    let hover = null, open = null;
+    const size = () => docs.forEach((d) => d.scale.set(96, 75, 1).multiplyScalar(d === open ? 1.5 : d === hover ? 1.2 : 1));
+    function onHover(hit) {
+        const h = hit ? hit.object : null;
+        if (h === hover) return false;
+        hover = h; size();
+        return true;
+    }
+    function onPick(hit) {
+        open = hit.object === open ? null : hit.object; size();
+        return open ? CAPTIONS[open.userData.kind] : null;
+    }
+    const ui = () => 'Click a document floating above the city to open it.';
+    return { group: g, notes, update: null, size: 260, ui, pickables: docs, onPick, onHover };
 }
 
 // ---- Maquette Lego des Gratte-Ciel, à partir de la BD TOPO voxelisée -----------------------
@@ -307,26 +442,55 @@ export function buildLego(d) {
     const studs = new THREE.InstancedMesh(studGeo, new THREE.MeshLambertMaterial(), tops);
     const M = new THREE.Matrix4(), C = new THREE.Color();
     const palette = { 1: [0xe4cd9e, 0xd9bb7b], 2: [0xc8ccd0, 0xa0a5a9] };   // logement : beige ; autres : gris clair
-    let bi = 0, si = 0;
+    // colonnes de briques ; les briques sont rangées couche par couche pour pouvoir « construire » la maquette
+    const cols = [];
     d.heights.forEach((row, r) => {
         for (let c = 0; c < row.length; c++) {
             const h = alpha.indexOf(row[c]);
-            if (!h) continue;
-            const x = (c + 0.5 - d.cols / 2) * s, y = (r + 0.5 - d.rows / 2) * s;
-            const pal = palette[d.usage[r][c]] || palette[2];
-            for (let k = 0; k < h; k++) {
-                M.makeTranslation(x, y, (k + 0.5) * bh);
-                bricks.setMatrixAt(bi, M);
-                bricks.setColorAt(bi, C.setHex(pal[k % 2]));
-                bi++;
-            }
-            M.makeTranslation(x, y, h * bh + bh * 0.085);
-            studs.setMatrixAt(si, M);
-            studs.setColorAt(si, C.setHex(pal[(h - 1) % 2]));
-            si++;
+            if (h) cols.push({ r, c, h, x: (c + 0.5 - d.cols / 2) * s, y: (r + 0.5 - d.rows / 2) * s, pal: palette[d.usage[r][c]] || palette[2] });
         }
     });
+    const colOf = new Int32Array(n);
+    let bi = 0;
+    const maxH = Math.max(...cols.map((q) => q.h));
+    for (let k = 0; k < maxH; k++) {
+        cols.forEach((q, qi) => {
+            if (k >= q.h) return;
+            M.makeTranslation(q.x, q.y, (k + 0.5) * bh);
+            bricks.setMatrixAt(bi, M);
+            bricks.setColorAt(bi, C.setHex(q.pal[k % 2]));
+            colOf[bi++] = qi;
+        });
+    }
+    cols.forEach((q, si) => {
+        M.makeTranslation(q.x, q.y, q.h * bh + bh * 0.085);
+        studs.setMatrixAt(si, M);
+        studs.setColorAt(si, C.setHex(q.pal[(q.h - 1) % 2]));
+    });
     g.add(bricks, studs);
+    bricks.computeBoundingSphere();   // utilisée par le lancer de rayon (clic sur une colonne)
+
+    // animation de construction : couche après couche, en 8 s
+    let start = null, building = false;
+    function update(t) {
+        if (!building) return;
+        if (start == null) start = t;
+        const p = Math.min(1, (t - start) / 8);
+        bricks.count = Math.round(n * p);
+        studs.count = p < 1 ? 0 : tops;
+        if (p >= 1) building = false;
+    }
     const notes = [{ pos: [0, d.rows * s / 2, 110], text: 'Lego twin of the Gratte-Ciel', cls: 'title' }];
-    return { group: g, notes, update: null, size: 60 };
+    function ui(el, redraw) {
+        const row = control(el, '');
+        button(row, '🧱 Build it', () => { building = true; start = null; bricks.count = 0; studs.count = 0; redraw(); });
+        return 'Watch it being built brick by brick, or click a column to read its height.';
+    }
+    function onPick(hit) {
+        if (hit.object !== bricks || hit.instanceId == null) return null;
+        const q = cols[colOf[hit.instanceId]];
+        const use = d.usage[q.r][q.c] == 1 ? 'housing' : 'other use';
+        return 'This column: ' + q.h + ' bricks ≈ ' + Math.round(q.h * bh) + ' m high (' + use + ').';
+    }
+    return { group: g, notes, update, size: 60, ui, pickables: [bricks], onPick };
 }
